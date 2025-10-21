@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Quiz – Pergunta por Pergunta</title>
+<style>
+  :root{
+    --bg:#0b0f13; --card:#121821; --muted:#9fb0c3; --text:#e8f0f7;
+    --primary:#2dd4bf; --wrong:#ef4444; --right:#22c55e; --accent:#60a5fa;
+  }
+  *{box-sizing:border-box}
+  body{margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial;
+       background:linear-gradient(180deg,#0b0f13,#0b0f13 120px,#0e141b);
+       color:var(--text)}
+  header{padding:16px 20px; border-bottom:1px solid #141b23; position:sticky; top:0; background:#0b0f13cc; backdrop-filter:saturate(1.2) blur(4px)}
+  header h1{margin:0; font-size:18px; font-weight:700}
+  main{max-width:900px; margin:24px auto; padding:0 16px 64px}
+  .loader, .card{background:var(--card); border:1px solid #1b2430; border-radius:14px; box-shadow:0 2px 16px rgba(0,0,0,.25)}
+  .card{padding:18px}
+  .controls{display:flex; gap:10px; flex-wrap:wrap; margin-top:12px}
+  input[type="file"]{accent-color:var(--accent)}
+  textarea{width:100%; min-height:140px; resize:vertical; padding:10px; color:var(--text); background:#0d1218; border:1px solid #1b2430; border-radius:10px}
+  button{appearance:none; border:1px solid #1b2430; background:#0d1620; color:var(--text); padding:10px 14px; border-radius:10px; cursor:pointer; font-weight:600}
+  button.primary{background:var(--accent); border-color:#3b82f6; color:#071019}
+  button[disabled]{opacity:.5; cursor:not-allowed}
+  .meta{display:flex; justify-content:space-between; align-items:center; gap:8px; color:var(--muted); font-size:14px; margin-bottom:10px}
+  .qtext{font-size:18px; line-height:1.45}
+  .options{margin-top:12px; display:grid; gap:10px}
+  .opt{display:flex; gap:10px; align-items:flex-start; padding:10px; border:1px solid #1b2430; border-radius:12px; background:#0d1218; transition:.2s}
+  .opt:hover{border-color:#273244}
+  .opt.correct{outline:2px solid var(--right); background:#0f1a13}
+  .opt.incorrect{outline:2px solid var(--wrong); background:#1a0f10}
+  .feedback{margin-top:12px; padding:12px; border-radius:10px; border:1px dashed #223044; color:#dbeafe; background:#0b1220}
+  .feedback.good{border-color:#134e27; background:#0c1a14; color:#d1fae5}
+  .feedback.bad{border-color:#5b1620; background:#1a0f12; color:#ffe4e6}
+  .progress{height:8px; background:#0f1720; border-radius:6px; overflow:hidden; margin:8px 0}
+  .bar{height:100%; width:0%; background:linear-gradient(90deg,var(--primary),#22d3ee)}
+  .summary h2{margin-top:0}
+  .wrong-list{display:grid; gap:14px}
+  .wrong-item{padding:14px; background:#0e141b; border:1px solid #1b2430; border-radius:12px}
+  .pill{display:inline-block; padding:4px 8px; border-radius:999px; font-size:12px; font-weight:700; letter-spacing:.3px}
+  .pill.right{background:#052e1d; color:#34d399}
+  .pill.wrong{background:#3a0e12; color:#fca5a5}
+  .hint{color:var(--muted); font-size:13px}
+  .img-list{margin-top:8px; display:flex; gap:8px; flex-wrap:wrap}
+  .img-list img{max-height:140px; border-radius:8px; border:1px solid #273244}
+  .score{display:flex; gap:12px; flex-wrap:wrap; margin:10px 0 18px}
+  .score .box{padding:10px 12px; border:1px solid #1b2430; border-radius:10px; background:#0d1218}
+  .small{font-size:12px; color:var(--muted)}
+</style>
+</head>
+<body>
+  <header>
+    <h1>Quiz – Uma pergunta por vez</h1>
+  </header>
+  <main>
+    <section id="loader" class="loader card">
+      <h2 style="margin-top:0">Carregar questões</h2>
+      <ol class="small">
+        <li>Escolha o arquivo JSON <b>ou</b> cole o conteúdo abaixo.</li>
+        <li>Clique em <b>Iniciar quiz</b>.</li>
+      </ol>
+      <div class="controls">
+        <input id="file" type="file" accept=".json,application/json" />
+        <button id="btnLoadFile">Usar arquivo</button>
+        <button id="btnUseText">Usar texto</button>
+        <button id="btnStart" class="primary" disabled>Iniciar quiz</button>
+      </div>
+      <p class="small hint" style="margin:8px 0 6px">Formato esperado: <code>[{ id, question, options:[{key,text}], answer, explanation? }]</code>.</p>
+      <textarea id="raw" placeholder='Cole aqui o JSON de questões...'></textarea>
+    </section>
+
+    <section id="quiz" class="card" style="display:none">
+      <div class="meta">
+        <div id="counter">Pergunta 1/1</div>
+        <div id="scoreMini" class="small">Acertos: 0</div>
+      </div>
+      <div class="progress"><div class="bar" id="bar"></div></div>
+      <div id="qwrap">
+        <div id="qtext" class="qtext"></div>
+        <div id="images" class="img-list"></div>
+        <div id="opts" class="options"></div>
+      </div>
+      <div id="fb" class="feedback" style="display:none"></div>
+
+      <div class="controls">
+        <button id="btnConfirm" class="primary">Confirmar</button>
+        <button id="btnNext" disabled>Próxima</button>
+      </div>
+      <p class="small hint" id="note" style="margin-top:6px">Selecione uma alternativa e confirme para ver a correção.</p>
+    </section>
+
+    <section id="summary" class="summary card" style="display:none"></section>
+  </main>
+
+<script>
+(() => {
+  "use strict";
+
+  let QUESTIONS = [];
+  let idx = 0;
+  const answers = new Map();
+  let rightCount = 0;
+
+  const $ = sel => document.querySelector(sel);
+  const el = (tag, cls) => { const n = document.createElement(tag); if (cls) n.className = cls; return n; };
+
+  function sanitizeHTML(str=""){
+    const div = document.createElement("div");
+    div.textContent = String(str);
+    return div.innerHTML;
+  }
+
+  // Normaliza letra (A–E) a partir de qualquer formato ("A", "A)", "A.", " a : ")
+  function normalizeKey(k){
+    const m = String(k ?? "").toUpperCase().match(/[A-E]/);
+    return m ? m[0] : "";
+  }
+
+  // Extrai imagens embutidas no enunciado (padrão "IMAGENS: url1; url2")
+  function splitImagesFromQuestion(text){
+    const m = /IMAGENS?\s*:\s*(.+)$/i.exec(text);
+    if(!m) return { text, images: [] };
+    const urls = m[1].split(/[;,|\s]+/).map(s => s.trim()).filter(Boolean);
+    const justText = text.replace(/IMAGENS?\s*:.+$/i, "").trim();
+    return { text: justText, images: urls };
+  }
+
+  function updateProgress(){
+    const bar = $("#bar");
+    const pct = ((idx) / QUESTIONS.length) * 100;
+    bar.style.width = pct + "%";
+    $("#counter").textContent = `Pergunta ${idx+1}/${QUESTIONS.length}`;
+    $("#scoreMini").textContent = `Acertos: ${rightCount}`;
+  }
+
+  function renderQuestion(){
+    const q = QUESTIONS[idx];
+    $("#fb").style.display = "none";
+    $("#fb").className = "feedback";
+    $("#btnConfirm").disabled = false;
+    $("#btnNext").disabled = true;
+    $("#note").style.display = "";
+
+    const { text, images } = splitImagesFromQuestion(q.question || "");
+    $("#qtext").innerHTML = sanitizeHTML(text);
+
+    const imgWrap = $("#images");
+    imgWrap.innerHTML = "";
+    images.forEach(src => {
+      const img = new Image();
+      img.src = src; img.alt = "Imagem do enunciado"; img.loading = "lazy";
+      imgWrap.appendChild(img);
+    });
+
+    const opts = $("#opts");
+    opts.innerHTML = "";
+    (q.options || []).forEach((opt, i) => {
+      const key = normalizeKey(opt.key ?? opt.letter ?? opt.opcao ?? opt.id ?? String.fromCharCode(65+i));
+      const txt = opt.text ?? opt.description ?? opt.label ?? String(opt);
+      const lab = el("label","opt");
+      lab.dataset.key = key;
+      const r = el("input");
+      r.type = "radio"; r.name = "opt"; r.value = key; r.style.marginTop = "3px";
+      const t = el("div");
+      t.innerHTML = `<b>${sanitizeHTML(key)})</b> ${sanitizeHTML(txt)}`;
+      lab.appendChild(r); lab.appendChild(t);
+      opts.appendChild(lab);
+    });
+
+    // reexibir se já respondida
+    const prev = answers.get(q.id);
+    if(prev){
+      // marcar seleção sem usar CSS.escape
+      opts.querySelectorAll('input[type="radio"]').forEach(inp => {
+        if(inp.value === prev.picked){ inp.checked = true; }
+      });
+      giveFeedback(prev.picked, q.answer, q.explanation);
+      lockOptions(true);
+      $("#btnNext").disabled = false;
+      $("#btnConfirm").disabled = true;
+      $("#note").style.display = "none";
+    }
+
+    updateProgress();
+  }
+
+  function lockOptions(lock){
+    $("#opts").querySelectorAll("input[type=radio]").forEach(i => i.disabled = lock);
+  }
+
+  function selectedOption(){
+    const checked = $("#opts input[type=radio]:checked");
+    return checked ? checked.value : null;
+  }
+
+  function giveFeedback(picked, correct, explanation){
+    const fb = $("#fb");
+    const good = picked === correct;
+    fb.style.display = "";
+    fb.classList.add(good ? "good" : "bad");
+    const title = good ? "✅ Resposta correta!" : "❌ Resposta incorreta.";
+    const base = good
+      ? `Você marcou <b>${picked}</b>.`
+      : `Você marcou <b>${picked}</b>, mas a correta é <b>${correct}</b>.`;
+    const why = explanation ? `<div style="margin-top:6px" class="small"><b>Por quê?</b> ${sanitizeHTML(explanation)}</div>` : "";
+    fb.innerHTML = `<div>${title} ${base}${why}</div>`;
+
+    document.querySelectorAll(".opt").forEach(l => {
+      l.classList.remove("correct","incorrect");
+      const key = l.dataset.key;
+      if(key === correct) l.classList.add("correct");
+      if(key === picked && picked !== correct) l.classList.add("incorrect");
+    });
+  }
+
+  function confirmAnswer(){
+    const q = QUESTIONS[idx];
+    const pick = selectedOption();
+    if(!pick){
+      alert("Selecione uma alternativa para confirmar.");
+      return;
+    }
+    const already = answers.get(q.id);
+    if(!already){
+      const isRight = pick === q.answer;
+      answers.set(q.id, { picked: pick, correct: q.answer, isRight });
+      if(isRight) rightCount++;
+    }
+    giveFeedback(pick, q.answer, q.explanation);
+    lockOptions(true);
+    $("#btnNext").disabled = false;
+    $("#btnConfirm").disabled = true;
+    $("#note").style.display = "none";
+    updateProgress();
+  }
+
+  function next(){
+    if(idx < QUESTIONS.length - 1){
+      idx++;
+      renderQuestion();
+    } else {
+      showSummary();
+    }
+  }
+
+  function showSummary(){
+    $("#quiz").style.display = "none";
+    $("#summary").style.display = "";
+    $("#loader").style.display = "none";
+
+    const total = QUESTIONS.length;
+    const wrong = QUESTIONS.filter(q => {
+      const a = answers.get(q.id);
+      return !a || !a.isRight;
+    });
+    const right = rightCount;
+    const percent = total ? ((right / total) * 100).toFixed(1) : "0.0";
+
+    const wrap = $("#summary");
+    wrap.innerHTML = "";
+
+    const title = el("h2"); title.textContent = "Resumo final"; wrap.appendChild(title);
+
+    const score = el("div", "score");
+    score.innerHTML = `
+      <div class="box"><div class="small">Total</div><div><b>${total}</b> questões</div></div>
+      <div class="box"><div class="small">Acertos</div><div><b>${right}</b></div></div>
+      <div class="box"><div class="small">Erros</div><div><b>${wrong.length}</b></div></div>
+      <div class="box"><div class="small">Aproveitamento</div><div><b>${percent}%</b></div></div>
+    `;
+    wrap.appendChild(score);
+
+    const h = el("h3"); h.textContent = "Revisar apenas as que errei"; wrap.appendChild(h);
+
+    if(wrong.length === 0){
+      const p = el("p"); p.innerHTML = "🎉 Você acertou todas! Nada a revisar."; wrap.appendChild(p);
+    } else {
+      const list = el("div","wrong-list");
+      wrong.forEach(q => {
+        const a = answers.get(q.id) || { picked:"—", correct:q.answer, isRight:false };
+        const { text, images } = splitImagesFromQuestion(q.question||"");
+        const item = el("div","wrong-item");
+        item.innerHTML = `
+          <div class="small" style="margin-bottom:6px">ID: ${sanitizeHTML(q.id ?? "")}</div>
+          <div class="qtext">${sanitizeHTML(text)}</div>
+          ${images.length ? `<div class="img-list">${images.map(u=>`<img src="${sanitizeHTML(u)}" alt="img">`).join("")}</div>` : ""}
+          <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap">
+            <span class="pill wrong">Seu chute: ${sanitizeHTML(a.picked)}</span>
+            <span class="pill right">Correta: ${sanitizeHTML(a.correct)}</span>
+          </div>
+          ${q.explanation ? `<div style="margin-top:8px" class="small"><b>Por quê?</b> ${sanitizeHTML(q.explanation)}</div>` : ""}
+        `;
+        list.appendChild(item);
+      });
+      wrap.appendChild(list);
+    }
+
+    const again = el("div","controls");
+    const b1 = el("button"); b1.textContent = "Refazer quiz";
+    b1.onclick = () => { idx = 0; rightCount = 0; answers.clear(); $("#summary").style.display="none"; $("#quiz").style.display=""; renderQuestion(); };
+    const b2 = el("button"); b2.textContent = "Carregar outro JSON";
+    b2.onclick = () => { location.reload(); };
+    again.appendChild(b1); again.appendChild(b2);
+    wrap.appendChild(again);
+  }
+
+  /** ====== Carregamento do JSON ====== **/
+  function normalizeQuestions(arr){
+    return arr.map((q, i) => {
+      const id = q.id ?? (i+1);
+      let options = q.options ?? q.alternatives ?? q.alts ?? [];
+      if(Array.isArray(options)){
+        options = options.map((o, j) => {
+          if(typeof o === "string"){
+            const m = /^\s*([A-Ea-e])[\)\.\-:]\s*(.+)$/.exec(o);
+            if(m){ return { key: normalizeKey(m[1]), text: m[2] }; }
+            // string sem letra -> gera letra automática
+            return { key: normalizeKey(String.fromCharCode(65+j)), text: o };
+          }else{
+            const keyRaw = o.key ?? o.letter ?? o.opcao ?? o.id ?? String.fromCharCode(65+j);
+            const textRaw = o.text ?? o.description ?? o.label ?? "";
+            return { key: normalizeKey(keyRaw), text: String(textRaw) };
+          }
+        });
+      } else {
+        options = [];
+      }
+      const answer = normalizeKey(q.answer ?? q.gabarito ?? "");
+      const explanation = q.explanation ?? q.justificativa ?? q.explicacao ?? "";
+      const question = q.question ?? q.enunciado ?? "";
+      return { id, question, options, answer, explanation };
+    });
+  }
+
+  function setQuestions(raw){
+    QUESTIONS = normalizeQuestions(raw).filter(q => q.question && q.options.length && q.answer);
+    if(!QUESTIONS.length){
+      alert("Não encontrei questões válidas no JSON.");
+      return;
+    }
+    // garantir que todas opções tenham chave única A–E
+    QUESTIONS.forEach(q => {
+      const seen = new Set();
+      q.options.forEach((o, i) => {
+        if(!o.key || seen.has(o.key)){
+          o.key = normalizeKey(String.fromCharCode(65+i));
+        }
+        seen.add(o.key);
+      });
+    });
+    idx = 0; rightCount = 0; answers.clear();
+    $("#loader").style.display = "none";
+    $("#summary").style.display = "none";
+    $("#quiz").style.display = "";
+    renderQuestion();
+  }
+
+  $("#btnLoadFile").addEventListener("click", async () => {
+    const f = $("#file").files?.[0];
+    if(!f){ alert("Selecione um arquivo JSON."); return; }
+    try{
+      const txt = await f.text();
+      const data = JSON.parse(txt);
+      window.__imported__ = data;
+      $("#btnStart").disabled = false;
+      alert("Arquivo lido com sucesso! Clique em Iniciar quiz.");
+    }catch(e){
+      console.error(e);
+      alert("Não foi possível ler esse JSON.");
+    }
+  });
+
+  $("#btnUseText").addEventListener("click", () => {
+    const txt = $("#raw").value.trim();
+    if(!txt){ alert("Cole o JSON no campo de texto."); return; }
+    try{
+      const data = JSON.parse(txt);
+      window.__imported__ = data;
+      $("#btnStart").disabled = false;
+      alert("Texto JSON pronto! Clique em Iniciar quiz.");
+    }catch(e){
+      console.error(e);
+      alert("JSON inválido. Verifique a sintaxe.");
+    }
+  });
+
+  $("#btnStart").addEventListener("click", () => {
+    const data = window.__imported__;
+    if(!data){ alert("Carregue um JSON primeiro."); return; }
+    setQuestions(Array.isArray(data) ? data : (data.questions || []));
+  });
+
+  $("#btnConfirm").addEventListener("click", confirmAnswer);
+  $("#btnNext").addEventListener("click", next);
+
+})();
+</script>
+</body>
+</html>
